@@ -1,17 +1,13 @@
 'use client';
 import { ThemeProvider, createTheme } from "@mui/material/styles";
-import { Montserrat } from 'next/font/google';
 import CssBaseline from "@mui/material/CssBaseline";
 import { LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { ReactQueryProvider, ReactHotToastProvider } from 'providers';
 import "./globals.css";
 
-const montserrat = Montserrat({
-  subsets: ['latin'],
-  display: 'swap',
-  weight: ['400', '500', '600', '700', '800'],
-});
+// Montserrat is loaded via a <link> in <head> (next/font/google fails to build with Google's current font URLs)
+const montserrat = { style: { fontFamily: "'Montserrat', sans-serif" } };
 
 const theme = createTheme({
   typography: {
@@ -66,6 +62,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="icon" href="/favicon.png" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
         <title>Exam Duty Finder | Allotment System</title>
         <meta name="description" content="Find your examination duty assignment quickly and easily. Enter your name to see your allotted duty shift, slot and date." />
       </head>
