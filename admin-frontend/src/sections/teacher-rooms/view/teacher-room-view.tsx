@@ -32,13 +32,15 @@ import {
   Download as DownloadIcon, 
   Upload as UploadIcon, 
   FileDownloadOutlined as FileDownloadIcon,
-  Cancel as CancelIcon 
+  Cancel as CancelIcon,
+  PictureAsPdf as PictureAsPdfIcon
 } from '@mui/icons-material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TimePicker } from '@mui/x-date-pickers';
 import dayjs from 'dayjs';
 import { TeacherRoomService, CBCSTeacherRoomService } from 'services';
 import toast from 'react-hot-toast';
+import { DutyRosterDialog } from '../duty-roster-dialog';
 
 interface DateColumn {
   date: string;
@@ -50,6 +52,7 @@ interface DateColumn {
 
 interface TeacherRow {
   name: string;
+  isExamCommittee: boolean;
   assignments: {
     shift1: boolean;
     shift2: boolean;
@@ -60,6 +63,7 @@ export function TeacherRoomView() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'NEP' | 'CBCS'>('NEP');
   const [selectedRows, setSelectedRows] = useState<number[]>([]);
+  const [dutyRosterOpen, setDutyRosterOpen] = useState(false);
 
   const [dates, setDates] = useState<DateColumn[]>([
     {
@@ -72,7 +76,7 @@ export function TeacherRoomView() {
   ]);
 
   const [rows, setRows] = useState<TeacherRow[]>([
-    { name: '', assignments: [{ shift1: false, shift2: false }] }
+    { name: '', isExamCommittee: false, assignments: [{ shift1: false, shift2: false }] }
   ]);
 
   const activeService = activeTab === 'NEP' ? TeacherRoomService : CBCSTeacherRoomService;
@@ -115,11 +119,13 @@ export function TeacherRoomView() {
           const assignments = sortedDates.map(() => ({ shift1: false, shift2: false }));
           teacherMap.set(item.name, {
             name: item.name,
+            isExamCommittee: false,
             assignments
           });
         }
 
         const tRow = teacherMap.get(item.name)!;
+        if (item.isExamCommittee) tRow.isExamCommittee = true;
         const dateStr = dayjs(item.date).format('YYYY-MM-DD');
         const dateIdx = sortedDates.findIndex(d => d.date === dateStr);
         if (dateIdx !== -1) {
@@ -141,7 +147,7 @@ export function TeacherRoomView() {
         shift2Start: '14:00',
         shift2End: '17:00'
       }]);
-      setRows([{ name: '', assignments: [{ shift1: false, shift2: false }] }]);
+      setRows([{ name: '', isExamCommittee: false, assignments: [{ shift1: false, shift2: false }] }]);
     }
     setSelectedRows([]);
   }, [listData]);
@@ -163,6 +169,7 @@ export function TeacherRoomView() {
   const addTeacher = () => {
     setRows([...rows, {
       name: '',
+      isExamCommittee: false,
       assignments: dates.map(() => ({ shift1: false, shift2: false }))
     }]);
     setSelectedRows([]);
@@ -177,6 +184,12 @@ export function TeacherRoomView() {
   const handleTeacherNameChange = (index: number, name: string) => {
     const newRows = [...rows];
     newRows[index].name = name;
+    setRows(newRows);
+  };
+
+  const handleExamCommitteeChange = (index: number) => {
+    const newRows = [...rows];
+    newRows[index] = { ...newRows[index], isExamCommittee: !newRows[index].isExamCommittee };
     setRows(newRows);
   };
 
@@ -256,6 +269,7 @@ export function TeacherRoomView() {
       .filter(r => r.name && r.name.trim() !== '')
       .map(r => ({
         name: r.name,
+        isExamCommittee: !!r.isExamCommittee,
         assignments: validDateIndices.map(i => r.assignments[i])
       }));
 
@@ -269,7 +283,7 @@ export function TeacherRoomView() {
 
   const exportCSV = () => {
     // Header logic
-    const headerCols = ["Teacher Name"];
+    const headerCols = ["Teacher Name", "Exam Committee"];
     dates.forEach(d => {
       if (d.date) {
         headerCols.push(`${d.date}|S1|${d.shift1Start}-${d.shift1End}`);
@@ -282,7 +296,7 @@ export function TeacherRoomView() {
     rows.forEach(row => {
       if (!row.name || row.name.trim() === '') return;
       
-      const rowCols = [row.name];
+      const rowCols = [row.name, row.isExamCommittee ? 'Yes' : 'No'];
       row.assignments.forEach((assignment, idx) => {
         if (!dates[idx].date) return;
         rowCols.push(assignment.shift1 ? 'Yes' : 'No');
@@ -301,8 +315,8 @@ export function TeacherRoomView() {
   };
 
   const downloadDummyCSV = () => {
-    const header = "Teacher Name,2026-04-15|S1|10:00-13:00,2026-04-15|S2|14:00-17:00\n";
-    const dummy = "John Doe,Yes,No\nJane Smith,No,Yes";
+    const header = "Teacher Name,Exam Committee,2026-04-15|S1|10:00-13:00,2026-04-15|S2|14:00-17:00\n";
+    const dummy = "John Doe,No,Yes,No\nJane Smith,Yes,No,Yes";
     const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(header + dummy);
     const link = document.createElement("a");
     link.setAttribute("href", csvContent);
@@ -329,7 +343,9 @@ export function TeacherRoomView() {
       }
 
       const parsedDates: DateColumn[] = [];
-      const shiftHeaders: Array<{ dateIdx: number, shiftNo: number }> = [];
+      const shiftHeaders: Array<{ dateIdx: number, shiftNo: number, colIdx: number }> = [];
+      // Optional "Exam Committee" (Yes/No) column; older CSVs without it still work
+      const ecColIdx = headerParts.findIndex((hp, idx) => idx > 0 && /exam\s*committee|^ec$/i.test(hp.trim()));
 
       let currentDateIdx = -1;
       let lastDate = "";
@@ -359,11 +375,11 @@ export function TeacherRoomView() {
         if (shiftStr === 'S1') {
           parsedDates[currentDateIdx].shift1Start = startTime || '10:00';
           parsedDates[currentDateIdx].shift1End = endTime || '13:00';
-          shiftHeaders.push({ dateIdx: currentDateIdx, shiftNo: 1 });
+          shiftHeaders.push({ dateIdx: currentDateIdx, shiftNo: 1, colIdx: i });
         } else if (shiftStr === 'S2') {
           parsedDates[currentDateIdx].shift2Start = startTime || '14:00';
           parsedDates[currentDateIdx].shift2End = endTime || '17:00';
-          shiftHeaders.push({ dateIdx: currentDateIdx, shiftNo: 2 });
+          shiftHeaders.push({ dateIdx: currentDateIdx, shiftNo: 2, colIdx: i });
         }
       }
 
@@ -383,21 +399,23 @@ export function TeacherRoomView() {
 
         const assignments = parsedDates.map(() => ({ shift1: false, shift2: false }));
         
-        for (let j = 1; j < parts.length; j++) {
-          if (j - 1 < shiftHeaders.length) {
-            const h = shiftHeaders[j - 1];
-            const valStr = parts[j] ? parts[j].trim().toLowerCase() : '';
-            const val = valStr === 'yes' || valStr === '1' || valStr === 'y' || valStr === 'true';
-            if (h.shiftNo === 1) {
-              assignments[h.dateIdx].shift1 = val;
-            } else if (h.shiftNo === 2) {
-              assignments[h.dateIdx].shift2 = val;
-            }
+        const isYes = (v?: string) => {
+          const valStr = v ? v.trim().toLowerCase() : '';
+          return valStr === 'yes' || valStr === '1' || valStr === 'y' || valStr === 'true';
+        };
+
+        shiftHeaders.forEach(h => {
+          const val = isYes(parts[h.colIdx]);
+          if (h.shiftNo === 1) {
+            assignments[h.dateIdx].shift1 = val;
+          } else if (h.shiftNo === 2) {
+            assignments[h.dateIdx].shift2 = val;
           }
-        }
+        });
         
         parsedTeachers.push({
           name,
+          isExamCommittee: ecColIdx !== -1 ? isYes(parts[ecColIdx]) : false,
           assignments
         });
       }
@@ -423,6 +441,9 @@ export function TeacherRoomView() {
           const existingRowIdx = updatedRows.findIndex(r => r.name.trim().toLowerCase() === pt.name.trim().toLowerCase());
           
           if (existingRowIdx !== -1) {
+            if (ecColIdx !== -1) {
+              updatedRows[existingRowIdx].isExamCommittee = pt.isExamCommittee;
+            }
             // Teacher exists, update their assignments for the dates present in CSV
             parsedDates.forEach((pd, pdIdx) => {
               const dateIdxInState = updatedDates.findIndex(d => d.date === pd.date);
@@ -442,6 +463,7 @@ export function TeacherRoomView() {
             });
             updatedRows.push({
               name: pt.name,
+              isExamCommittee: pt.isExamCommittee,
               assignments: fullAssignments
             });
           }
@@ -522,7 +544,17 @@ export function TeacherRoomView() {
         <Button variant="text" color="info" onClick={downloadDummyCSV} startIcon={<FileDownloadIcon />}>
           Download Template
         </Button>
+        <Button variant="outlined" color="error" onClick={() => setDutyRosterOpen(true)} startIcon={<PictureAsPdfIcon />}>
+          Duty Roster PDF
+        </Button>
       </Stack>
+
+      <DutyRosterDialog
+        open={dutyRosterOpen}
+        onClose={() => setDutyRosterOpen(false)}
+        dates={dates}
+        rows={rows}
+      />
 
       <TableContainer component={Paper} sx={{
         maxHeight: '100dvh',
@@ -781,6 +813,18 @@ export function TeacherRoomView() {
                       value={row.name}
                       onChange={(e) => handleTeacherNameChange(rowIndex, e.target.value)}
                     />
+                    <Tooltip title="Member of Exam Committee">
+                      <Stack alignItems="center" sx={{ ml: 0.5 }}>
+                        <Typography variant="caption" sx={{ fontWeight: 'bold', fontSize: 10, color: 'error.main', lineHeight: 1 }}>EC</Typography>
+                        <Checkbox
+                          size="small"
+                          color="error"
+                          checked={!!row.isExamCommittee}
+                          onChange={() => handleExamCommitteeChange(rowIndex)}
+                          sx={{ p: 0.5 }}
+                        />
+                      </Stack>
+                    </Tooltip>
                   </Stack>
                 </TableCell>
                 {row.assignments.map((assignment, dateIndex) => (
