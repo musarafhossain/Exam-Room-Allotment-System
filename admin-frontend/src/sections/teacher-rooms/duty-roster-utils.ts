@@ -11,6 +11,7 @@ export interface DutyRosterDate {
 
 export interface DutyRosterTeacher {
   name: string;
+  slNo?: number; // rank; lower comes first, teachers without one go last
   isExamCommittee?: boolean;
   assignments: { shift1: boolean; shift2: boolean }[];
 }
@@ -81,6 +82,12 @@ export const formatTime12h = (time: string) => {
   return `${h12}:${m[2]} ${suffix}`;
 };
 
+/** Sort comparator: ascending SL No, teachers without an SL No last (ties keep their order). */
+export const compareBySlNo = (a: { slNo?: number }, b: { slNo?: number }) => {
+  if (!a.slNo || !b.slNo) return (a.slNo ? 0 : 1) - (b.slNo ? 0 : 1);
+  return a.slNo - b.slNo;
+};
+
 export interface DutyRosterPage {
   date: string;
   shiftNo: 1 | 2;
@@ -106,6 +113,7 @@ export const buildDutyRosterPages = (
       const key = shiftNo === 1 ? 'shift1' : 'shift2';
       const assigned = teachers
         .filter((t) => t.name && t.name.trim() !== '' && t.assignments?.[dateIdx]?.[key])
+        .sort(compareBySlNo)
         .map((t) => ({ name: t.name.trim(), isExamCommittee: !!t.isExamCommittee }));
 
       if (header.skipEmptyShifts && assigned.length === 0) return;

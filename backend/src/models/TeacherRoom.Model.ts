@@ -29,6 +29,10 @@ export const teacherRoomSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    // Rank used to order names in the duty roster (optional)
+    slNo: {
+        type: Number
+    },
     isExamCommittee: {
         type: Boolean,
         default: false

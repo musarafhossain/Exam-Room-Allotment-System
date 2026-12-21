@@ -41,6 +41,7 @@ import dayjs from 'dayjs';
 import { TeacherRoomService, CBCSTeacherRoomService } from 'services';
 import toast from 'react-hot-toast';
 import { DutyRosterDialog } from '../duty-roster-dialog';
+import { compareBySlNo } from '../duty-roster-utils';
 
 interface DateColumn {
   date: string;
@@ -52,12 +53,19 @@ interface DateColumn {
 
 interface TeacherRow {
   name: string;
+  slNo?: number;
   isExamCommittee: boolean;
   assignments: {
     shift1: boolean;
     shift2: boolean;
   }[];
 }
+
+// "3" -> 3; blank or invalid -> undefined
+const parseSlNo = (value?: string) => {
+  const n = parseInt((value || '').trim(), 10);
+  return n > 0 ? n : undefined;
+};
 
 export function TeacherRoomView() {
   const queryClient = useQueryClient();
@@ -125,6 +133,7 @@ export function TeacherRoomView() {
         }
 
         const tRow = teacherMap.get(item.name)!;
+        if (item.slNo) tRow.slNo = item.slNo;
         if (item.isExamCommittee) tRow.isExamCommittee = true;
         const dateStr = dayjs(item.date).format('YYYY-MM-DD');
         const dateIdx = sortedDates.findIndex(d => d.date === dateStr);
@@ -137,7 +146,7 @@ export function TeacherRoomView() {
       });
 
       if (teacherMap.size > 0) {
-        setRows(Array.from(teacherMap.values()));
+        setRows(Array.from(teacherMap.values()).sort(compareBySlNo));
       }
     } else {
       setDates([{
@@ -184,6 +193,12 @@ export function TeacherRoomView() {
   const handleTeacherNameChange = (index: number, name: string) => {
     const newRows = [...rows];
     newRows[index].name = name;
+    setRows(newRows);
+  };
+
+  const handleSlNoChange = (index: number, value: string) => {
+    const newRows = [...rows];
+    newRows[index] = { ...newRows[index], slNo: parseSlNo(value.replace(/\D/g, '')) };
     setRows(newRows);
   };
 
@@ -269,6 +284,7 @@ export function TeacherRoomView() {
       .filter(r => r.name && r.name.trim() !== '')
       .map(r => ({
         name: r.name,
+        slNo: r.slNo,
         isExamCommittee: !!r.isExamCommittee,
         assignments: validDateIndices.map(i => r.assignments[i])
       }));
@@ -283,7 +299,7 @@ export function TeacherRoomView() {
 
   const exportCSV = () => {
     // Header logic
-    const headerCols = ["Teacher Name", "Exam Committee"];
+    const headerCols = ["Teacher Name", "SL No", "Exam Committee"];
     dates.forEach(d => {
       if (d.date) {
         headerCols.push(`${d.date}|S1|${d.shift1Start}-${d.shift1End}`);
@@ -296,7 +312,7 @@ export function TeacherRoomView() {
     rows.forEach(row => {
       if (!row.name || row.name.trim() === '') return;
       
-      const rowCols = [row.name, row.isExamCommittee ? 'Yes' : 'No'];
+      const rowCols = [row.name, row.slNo ? String(row.slNo) : '', row.isExamCommittee ? 'Yes' : 'No'];
       row.assignments.forEach((assignment, idx) => {
         if (!dates[idx].date) return;
         rowCols.push(assignment.shift1 ? 'Yes' : 'No');
@@ -315,8 +331,8 @@ export function TeacherRoomView() {
   };
 
   const downloadDummyCSV = () => {
-    const header = "Teacher Name,Exam Committee,2026-04-15|S1|10:00-13:00,2026-04-15|S2|14:00-17:00\n";
-    const dummy = "John Doe,No,Yes,No\nJane Smith,Yes,No,Yes";
+    const header = "Teacher Name,SL No,Exam Committee,2026-04-15|S1|10:00-13:00,2026-04-15|S2|14:00-17:00\n";
+    const dummy = "John Doe,2,No,Yes,No\nJane Smith,1,Yes,No,Yes";
     const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(header + dummy);
     const link = document.createElement("a");
     link.setAttribute("href", csvContent);
@@ -346,6 +362,9 @@ export function TeacherRoomView() {
       const shiftHeaders: Array<{ dateIdx: number, shiftNo: number, colIdx: number }> = [];
       // Optional "Exam Committee" (Yes/No) column; older CSVs without it still work
       const ecColIdx = headerParts.findIndex((hp, idx) => idx > 0 && /exam\s*committee|^ec$/i.test(hp.trim()));
+      // Optional "SL No" (rank) column; it may also be placed before the teacher name
+      const slColIdx = headerParts.findIndex((hp) => /^(sl|serial)[.\s]*(no|number)?\.?$/i.test(hp.trim()));
+      const nameColIdx = slColIdx === 0 ? 1 : 0;
 
       let currentDateIdx = -1;
       let lastDate = "";
@@ -394,7 +413,7 @@ export function TeacherRoomView() {
         const line = lines[i].trim();
         if (!line) continue;
         const parts = line.split(",");
-        const name = parts[0].trim();
+        const name = (parts[nameColIdx] || '').trim();
         if (!name) continue;
 
         const assignments = parsedDates.map(() => ({ shift1: false, shift2: false }));
@@ -415,6 +434,7 @@ export function TeacherRoomView() {
         
         parsedTeachers.push({
           name,
+          slNo: slColIdx !== -1 ? parseSlNo(parts[slColIdx]) : undefined,
           isExamCommittee: ecColIdx !== -1 ? isYes(parts[ecColIdx]) : false,
           assignments
         });
@@ -441,6 +461,9 @@ export function TeacherRoomView() {
           const existingRowIdx = updatedRows.findIndex(r => r.name.trim().toLowerCase() === pt.name.trim().toLowerCase());
           
           if (existingRowIdx !== -1) {
+            if (slColIdx !== -1) {
+              updatedRows[existingRowIdx].slNo = pt.slNo;
+            }
             if (ecColIdx !== -1) {
               updatedRows[existingRowIdx].isExamCommittee = pt.isExamCommittee;
             }
@@ -463,6 +486,7 @@ export function TeacherRoomView() {
             });
             updatedRows.push({
               name: pt.name,
+              slNo: pt.slNo,
               isExamCommittee: pt.isExamCommittee,
               assignments: fullAssignments
             });
@@ -585,8 +609,8 @@ export function TeacherRoomView() {
           <TableHead>
             <TableRow>
               <TableCell sx={{
-                width: 42,
-                minWidth: 42,
+                width: '1%', // stay at minWidth, don't share spare table width
+                minWidth: 56,
                 fontWeight: 'bold',
                 backgroundColor: '#fff',
                 zIndex: 11,
@@ -594,10 +618,12 @@ export function TeacherRoomView() {
                 left: 0,
                 top: 0,
                 textAlign: 'center',
-                px: 1,
+                px: 0.5,
                 borderRight: '1px solid #e0e0e0'
               }}>
-                #
+                <Tooltip title="Names in the duty roster are arranged by this number (1 = first). Teachers without an SL No come last.">
+                  <span>SL No</span>
+                </Tooltip>
               </TableCell>
               <TableCell sx={{
                 minWidth: 250,
@@ -605,7 +631,7 @@ export function TeacherRoomView() {
                 backgroundColor: '#fff',
                 zIndex: 10,
                 position: 'sticky',
-                left: 42,
+                left: 56,
                 top: 0,
                 borderRight: '1px solid #e0e0e0'
               }}>
@@ -761,27 +787,30 @@ export function TeacherRoomView() {
             rows.map((row, rowIndex) => (
               <TableRow key={rowIndex} sx={{ '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}>
                 <TableCell sx={{
-                  width: 42,
-                  minWidth: 42,
+                  width: '1%', // stay at minWidth, don't share spare table width
+                  minWidth: 56,
                   position: 'sticky',
                   left: 0,
                   bgcolor: 'white',
                   zIndex: 1,
                   borderRight: '1px solid #e0e0e0',
-                  textAlign: 'center',
-                  fontWeight: 'bold',
-                  color: 'text.secondary',
-                  fontSize: 13,
-                  px: 1
+                  px: 0.5
                 }}>
-                  {rowIndex + 1}
+                  <TextField
+                    fullWidth
+                    size="small"
+                    placeholder="SL"
+                    value={row.slNo ?? ''}
+                    onChange={(e) => handleSlNoChange(rowIndex, e.target.value)}
+                    inputProps={{ inputMode: 'numeric', maxLength: 4, 'aria-label': 'SL No', style: { textAlign: 'center', paddingLeft: 4, paddingRight: 4 } }}
+                  />
                 </TableCell>
                 <TableCell sx={{
                   width: 200,
                   maxWidth: 200,
                   minWidth: 200,
                   position: 'sticky',
-                  left: 42,
+                  left: 56,
                   bgcolor: 'white',
                   zIndex: 1,
                   borderRight: '1px solid #e0e0e0'

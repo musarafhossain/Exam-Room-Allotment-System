@@ -11,6 +11,7 @@ class TeacherRoomValidator {
         })),
         teachers: z.array(z.object({
             name: z.string().min(1),
+            slNo: z.number().int().positive().optional(),
             isExamCommittee: z.boolean().optional(),
             assignments: z.array(z.object({
                 shift1: z.boolean(),

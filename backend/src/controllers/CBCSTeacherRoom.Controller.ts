@@ -59,6 +59,7 @@ class CBCSTeacherRoomController {
                         shift2End: dateObj.shift2End,
                         shift1: assignment.shift1,
                         shift2: assignment.shift2,
+                        slNo: teacher.slNo,
                         isExamCommittee: !!teacher.isExamCommittee
                     });
                 }
